@@ -1,0 +1,57 @@
+name: Build PedAccessories ASI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "PedAccessories.zip"
+      - ".github/workflows/build-asi.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract source archive
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath PedAccessories.zip -DestinationPath source -Force
+          if (!(Test-Path "source/PedAccessories/CMakeLists.txt")) {
+            throw "PedAccessories/CMakeLists.txt was not found in the archive"
+          }
+
+      - name: Prepare CMake project
+        shell: pwsh
+        run: |
+          $cmakeFile = "source/PedAccessories/CMakeLists.txt"
+          $content = Get-Content $cmakeFile -Raw
+          $replacement = "FetchContent_GetProperties(imgui)`nif(NOT imgui_POPULATED)`n  FetchContent_Populate(imgui)`nendif()`nFetchContent_MakeAvailable(json)"
+          $content = $content.Replace("FetchContent_MakeAvailable(imgui json)", $replacement)
+          Set-Content -Path $cmakeFile -Value $content -Encoding utf8
+
+      - name: Configure x86
+        run: cmake -S source/PedAccessories -B build -A Win32
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Verify ASI
+        shell: pwsh
+        run: |
+          $asi = "build/Release/PedAccessories.asi"
+          if (!(Test-Path $asi)) {
+            throw "Build finished but PedAccessories.asi was not produced"
+          }
+          Get-Item $asi | Format-List Name,Length,FullName
+
+      - name: Upload ASI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PedAccessories-ASI-Win32
+          path: build/Release/PedAccessories.asi
+          if-no-files-found: error
