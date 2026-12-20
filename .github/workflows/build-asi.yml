@@ -25,6 +25,18 @@ jobs:
             throw "PedAccessories/CMakeLists.txt was not found in the archive"
           }
 
+      - name: Patch ImGui interpolation compatibility
+        shell: pwsh
+        run: |
+          $ui = "source/PedAccessories/src/Ui.cpp"
+          $content = Get-Content $ui -Raw
+          $oldColor = "ImLerp(ImVec4(1, 1, 1, 0.16f), ImVec4(0.45f, 0.55f, 1, 0.95f), t)"
+          $newColor = "ImVec4(1.0f - 0.55f * t, 1.0f - 0.45f * t, 1.0f, 0.16f + 0.79f * t)"
+          $content = $content.Replace($oldColor, $newColor)
+          $content = $content.Replace("ImLerp(p.x + h * 0.5f, p.x + w - h * 0.5f, t)", "(p.x + h * 0.5f + (w - h) * 0.5f * t)")
+          if ($content.Contains("ImLerp(")) { throw "Unpatched ImLerp call remains in Ui.cpp" }
+          Set-Content -Path $ui -Value $content -Encoding utf8
+
       - name: Prepare CMake project
         shell: pwsh
         run: |
