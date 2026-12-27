@@ -40,8 +40,8 @@ jobs:
           $include = Join-Path $sdkRoot "DXSDK\Include"
           $lib = Join-Path $sdkRoot "DXSDK\Lib\x86"
           if (-not (Test-Path (Join-Path $include "d3dx9.h"))) { throw "d3dx9.h was not found after DirectX SDK extraction." }
-          "INCLUDE=$include;$env:INCLUDE" >> $env:GITHUB_ENV
-          "LIB=$lib;$env:LIB" >> $env:GITHUB_ENV
+          "DXSDK_INCLUDE=$include" >> $env:GITHUB_ENV
+          "DXSDK_LIB=$lib" >> $env:GITHUB_ENV
 
       - name: Configure MSVC x86
         uses: ilammy/msvc-dev-cmd@v1
@@ -51,6 +51,9 @@ jobs:
       - name: Build Release Win32
         shell: pwsh
         run: |
+          $env:INCLUDE = "$env:DXSDK_INCLUDE;$env:INCLUDE"
+          $env:LIB = "$env:DXSDK_LIB;$env:LIB"
+          if (-not (Test-Path (Join-Path $env:DXSDK_INCLUDE "d3dx9.h"))) { throw "DirectX include directory is missing d3dx9.h." }
           msbuild "$env:PROJECT_PATH" /m /t:Build /p:Configuration=Release /p:Platform=Win32 /p:PreferredToolArchitecture=x86 /v:minimal
 
       - name: Collect plugin output
