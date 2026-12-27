@@ -1,0 +1,62 @@
+name: Build TimecycEditor ASI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "TimecycEditor_ASI_Source.zip"
+      - ".github/workflows/build-timecyc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install Dear ImGui DX9 backend
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.90.9 https://github.com/ocornut/imgui.git imgui
+          if (!(Test-Path "imgui/backends/imgui_impl_dx9.cpp")) {
+            throw "Dear ImGui DX9 backend was not found"
+          }
+
+      - name: Extract project
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath TimecycEditor_ASI_Source.zip -DestinationPath extracted -Force
+          $project = "extracted/timecyc_asi_project"
+          if (!(Test-Path "$project/TimecycEditor.vcxproj")) {
+            throw "TimecycEditor.vcxproj was not found in the archive"
+          }
+          New-Item -ItemType Directory -Force "$project/deps" | Out-Null
+          Copy-Item -Recurse -Force "imgui" "$project/deps/imgui"
+
+      - name: Build Release Win32
+        shell: pwsh
+        run: |
+          msbuild "extracted/timecyc_asi_project/TimecycEditor.sln" /m /p:Configuration=Release /p:Platform=Win32 /v:minimal
+
+      - name: Verify ASI
+        shell: pwsh
+        run: |
+          $asi = "extracted/timecyc_asi_project/bin/Release/TimecycEditor.asi"
+          if (!(Test-Path $asi)) {
+            Get-ChildItem -Recurse extracted/timecyc_asi_project/bin -ErrorAction SilentlyContinue
+            throw "TimecycEditor.asi was not produced"
+          }
+          Get-Item $asi | Format-List Name,Length,FullName
+
+      - name: Upload ASI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TimecycEditor-ASI-Win32
+          path: extracted/timecyc_asi_project/bin/Release/TimecycEditor.asi
+          if-no-files-found: error
