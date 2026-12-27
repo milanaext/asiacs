@@ -94,6 +94,191 @@ jobs:
           if ($u.Contains('введите /sw в чат') -or $u.Contains('Отпустить /sw и /st') -or $u.Contains('Сбросить настройки /sw /st') -or $u.Contains('m.st >= 0')) {
             throw "Old /sw or /st UI text remains"
           }
+
+          # Restore the complete native controls from TimecycEditor_ASI_Source,
+          # while keeping the ExoWeather UI in ui.h.
+          $globals = 'bool g_open = false, g_lockControls = false;'
+          if ($source.Contains($globals)) {
+            $source = $source.Replace($globals, 'bool g_open = false, g_lockControls = false, g_lockClock = false, g_playerSafeApplied = false;')
+          } elseif (-not $source.Contains('g_lockClock = false')) { throw "Could not locate main state globals" }
+
+          $helpers = @'
+          void SetClockFrozen(bool freeze)
+          {
+              static const BYTE original[5] = { 0xE8, 0x4E, 0x0F, 0xFF, 0xFF };
+              DWORD oldProtect;
+              if (VirtualProtect(reinterpret_cast<void*>(0x53BFBD), 5, PAGE_EXECUTE_READWRITE, &oldProtect)) {
+                  if (freeze) memset(reinterpret_cast<void*>(0x53BFBD), 0x90, 5);
+                  else memcpy(reinterpret_cast<void*>(0x53BFBD), original, 5);
+                  VirtualProtect(reinterpret_cast<void*>(0x53BFBD), 5, oldProtect, &oldProtect);
+                  FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(0x53BFBD), 5);
+              }
+          }
+
+          void SetPlayerSafe(bool enabled)
+          {
+              static const BYTE original[7] = { 0x80,0x8F,0x0E,0x01,0x00,0x00,0x20 };
+              DWORD oldProtect;
+              if (VirtualProtect(reinterpret_cast<void*>(0x56E89D), 7, PAGE_EXECUTE_READWRITE, &oldProtect)) {
+                  if (enabled) memset(reinterpret_cast<void*>(0x56E89D), 0x90, 7);
+                  else memcpy(reinterpret_cast<void*>(0x56E89D), original, 7);
+                  VirtualProtect(reinterpret_cast<void*>(0x56E89D), 7, oldProtect, &oldProtect);
+                  FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(0x56E89D), 7);
+              }
+          }
+
+          '@
+          if (-not $source.Contains('void SetClockFrozen(bool freeze)')) {
+            $source = $source.Replace('    void SaveTimecyc(const char* fileName)', $helpers + '    void SaveTimecyc(const char* fileName)')
+          }
+
+          # Player safety now uses the same native game patch as the original C++ port.
+          $controlOld = @'
+                  if (g_lockControls) {
+                      if (!g_controlsHeld) {
+                          g_savedControlsBit = *g_game.disableControls & kControlsBit;
+                          g_controlsHeld = true;
+                      }
+                      *g_game.disableControls = *g_game.disableControls | kControlsBit;
+                  } else if (g_controlsHeld) {
+                      *g_game.disableControls = (*g_game.disableControls & ~kControlsBit) | g_savedControlsBit;
+                      g_controlsHeld = false;
+                  }
+          '@
+          $controlNew = @'
+                  if (g_lockControls != g_playerSafeApplied) {
+                      SetPlayerSafe(g_lockControls);
+                      g_playerSafeApplied = g_lockControls;
+                  }
+          '@
+          if ($source.Contains($controlOld)) { $source = $source.Replace($controlOld, $controlNew) }
+          elseif (-not $source.Contains('SetPlayerSafe(g_lockControls)')) { throw "Could not restore player safety handler" }
+
+          # Replace the menu adapter only; DrawMenu and its visual design remain in ui.h.
+          $runMenu = @'
+              void RunMenu()
+              {
+                  if (!g_open) return;
+                  ApplyOverrides();
+                  const int weather = ShownWeather(), hour = ShownHour();
+                  const auto profile = g_profiles.find(g_key);
+                  g_ui = UiModel{};
+                  g_ui.sw = -1; g_ui.st = -1;
+                  g_ui.weather = std::clamp(weather, 0, kWeatherCount - 1);
+                  g_ui.nextWeather = std::clamp<int>(*g_game.nextWeather, 0, kWeatherCount - 1);
+                  g_ui.hour = std::clamp<int>(*g_game.hours, 0, 23);
+                  g_ui.minute = std::clamp<int>(*g_game.minutes, 0, 59);
+                  g_ui.lockClock = g_lockClock;
+                  g_ui.editable = Editable();
+                  g_ui.saved = profile != g_profiles.end();
+                  g_ui.safeMode = g_lockControls;
+                  if (g_ui.saved) g_ui.row = profile->second;
+                  else if (g_ui.editable) g_ui.row = ReadRow(kWeatherCount * SlotForHour(hour) + DataWeather(weather));
+
+                  DrawMenu(g_ui, kWeatherNames, kWeatherCount, g_page);
+
+                  if (g_ui.safeMode != g_lockControls) g_lockControls = g_ui.safeMode;
+                  if (g_ui.lockClock != g_lockClock) {
+                      g_lockClock = g_ui.lockClock;
+                      SetClockFrozen(g_lockClock);
+                  }
+                  if (g_ui.timeChanged) {
+                      *g_game.hours = (uint8_t)std::clamp(g_ui.hour, 0, 23);
+                      *g_game.minutes = (uint8_t)std::clamp(g_ui.minute, 0, 59);
+                      *g_game.seconds = 0;
+                  }
+                  if (g_ui.changed && g_ui.editable) { g_profiles[g_key] = g_ui.row; MarkDirty(); }
+                  if (g_ui.pickWeather >= 0) {
+                      *g_game.currentWeather = (short)g_ui.pickWeather;
+                      MarkDirty();
+                  }
+                  if (g_ui.pickNextWeather >= 0) {
+                      *g_game.nextWeather = (short)g_ui.pickNextWeather;
+                      MarkDirty();
+                  }
+                  if (g_ui.resetProfile) { RestoreRows(); g_profiles.erase(g_key); MarkDirty(); }
+                  if (g_ui.saveDat) SaveTimecyc("timecyc.dat");
+                  if (g_ui.reloadDat && g_tc.initialise) { g_tc.initialise(); g_originals.clear(); }
+                  if (g_ui.close) g_open = false;
+                  ApplyOverrides();
+              }
+
+          '@
+          $source = [regex]::Replace($source, '(?s)    void RunMenu\(\).*?(?=    LRESULT CALLBACK WndProc)', $runMenu)
+          if ($source -notmatch 'g_ui\.pickNextWeather') { throw "Menu weather/time integration failed" }
+
+          # Ctrl+T is the original toggle; handle it before ImGui consumes keyboard input.
+          $wnd = @'
+              LRESULT CALLBACK WndProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)
+              {
+                  if (msg == WM_KEYDOWN && wp == 'T' && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(lp & (1 << 30))) {
+                      g_open = !g_open;
+                      return 0;
+                  }
+                  if (g_open && ImGui_ImplWin32_WndProcHandler(h,msg,wp,lp)) return TRUE;
+                  return CallWindowProc(g_oldWndProc,h,msg,wp,lp);
+              }
+
+          '@
+          $source = [regex]::Replace($source, '(?s)    LRESULT CALLBACK WndProc\(HWND h,UINT msg,WPARAM wp,LPARAM lp\).*?(?=    HRESULT __stdcall HookReset)', $wnd)
+
+          # Old config may contain obsolete chat-command values; do not reactivate them.
+          $source = $source.Replace('        fclose(f);' + [Environment]::NewLine + '    }' + [Environment]::NewLine + '    void MarkDirty()', '        fclose(f);' + [Environment]::NewLine + '        g_sw = g_st = -1;' + [Environment]::NewLine + '    }' + [Environment]::NewLine + '    void MarkDirty()')
+          $source = $source.Replace('        fprintf(f, "L %d %d\\n", g_sw, g_st);' + [Environment]::NewLine, '')
+
+          # Restore both patches on plugin unload.
+          $source = $source.Replace('        g_unloading=true;' + [Environment]::NewLine, '        g_unloading=true;' + [Environment]::NewLine + '        if (g_lockClock) SetClockFrozen(false);' + [Environment]::NewLine + '        if (g_playerSafeApplied) SetPlayerSafe(false);' + [Environment]::NewLine)
+
+          Set-Content -Path $cpp -Value $source -Encoding utf8
+
+          # Extend the existing settings page without changing its layout or theme.
+          $ui = "$project/src/ui.h"
+          $u = Get-Content $ui -Raw
+          $u = $u.Replace('    int weather = 0, hour = 12;    // то, что сейчас в игре', '    int weather = 0, nextWeather = 0, hour = 12, minute = 0;')
+          $u = $u.Replace('    bool editable = true, saved = false, safeMode = false;', '    bool editable = true, saved = false, safeMode = false, lockClock = false, timeChanged = false;')
+          $u = $u.Replace('    int pickWeather = -1;', '    int pickWeather = -1, pickNextWeather = -1;')
+          $oldWeather = @'
+                  ui::Label("Погода", 190);
+                  if (ImGui::BeginCombo("##weather", m.weather >= 0 && m.weather < weatherCount ? weatherNames[m.weather] : none)) {
+                      for (int k = 0; k < weatherCount; ++k)
+                          if (ImGui::Selectable(weatherNames[k], k == m.weather)) m.pickWeather = k;
+                      ImGui::EndCombo();
+                  }
+                  ImGui::Spacing();
+                  ui::Toggle("Безопасный режим игрока", &m.safeMode);
+          '@
+          $newWeather = @'
+                  ui::Label("Погода", 190);
+                  if (ImGui::BeginCombo("##weather", m.weather >= 0 && m.weather < weatherCount ? weatherNames[m.weather] : none)) {
+                      for (int k = 0; k < weatherCount; ++k)
+                          if (ImGui::Selectable(weatherNames[k], k == m.weather)) m.pickWeather = k;
+                      ImGui::EndCombo();
+                  }
+                  ImGui::Spacing();
+                  ui::Label("Следующая погода", 190);
+                  if (ImGui::BeginCombo("##nextweather", m.nextWeather >= 0 && m.nextWeather < weatherCount ? weatherNames[m.nextWeather] : none)) {
+                      for (int k = 0; k < weatherCount; ++k)
+                          if (ImGui::Selectable(weatherNames[k], k == m.nextWeather)) m.pickNextWeather = k;
+                      ImGui::EndCombo();
+                  }
+                  ImGui::Spacing();
+                  ui::Label("Часы", 120);
+                  if (ImGui::SliderInt("##hour", &m.hour, 0, 23)) m.timeChanged = true;
+                  ui::Label("Минуты", 120);
+                  if (ImGui::SliderInt("##minute", &m.minute, 0, 59)) m.timeChanged = true;
+                  ImGui::Spacing();
+                  ui::Toggle("Остановить время", &m.lockClock);
+                  ImGui::Spacing();
+                  ui::Toggle("Безопасный режим игрока", &m.safeMode);
+          '@
+          if ($u.Contains($oldWeather)) { $u = $u.Replace($oldWeather, $newWeather) }
+          elseif (-not $u.Contains('##nextweather')) { throw "Could not add weather/time controls to settings page" }
+          Set-Content -Path $ui -Value $u -Encoding utf8
+
+          if ($source -notmatch 'g_originalTimeCycle\(\);\s*ApplyOverrides\(\);') { throw "Timecycle override order check failed" }
+          if ($source -notmatch "wp == 'T'.*GetAsyncKeyState\(VK_CONTROL\)") { throw "Ctrl+T hotkey check failed" }
+          if ($u -notmatch '##nextweather' -or $u -notmatch 'Остановить время') { throw "Time/weather controls check failed" }
+
       - name: Build Win32 Release
         run: msbuild "extracted/timecyc_asi_project/TimecycEditor.sln" /m /p:Configuration=Release /p:Platform=Win32 /v:minimal
       - name: Verify ASI
