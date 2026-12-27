@@ -51,9 +51,15 @@ jobs:
       - name: Build Release Win32
         shell: pwsh
         run: |
-          $env:INCLUDE = "$env:DXSDK_INCLUDE;$env:INCLUDE"
-          $env:LIB = "$env:DXSDK_LIB;$env:LIB"
-          if (-not (Test-Path (Join-Path $env:DXSDK_INCLUDE "d3dx9.h"))) { throw "DirectX include directory is missing d3dx9.h." }
+          $header = Get-ChildItem -Path $env:RUNNER_TEMP -Filter "d3dx9.h" -Recurse | Select-Object -First 1
+          if (-not $header) { throw "DirectX SDK extraction completed but d3dx9.h cannot be located." }
+          $dxInclude = $header.Directory.FullName
+          $dxLib = Join-Path $env:RUNNER_TEMP "dxsdk\DXSDK\Lib\x86"
+          if (-not (Test-Path $dxLib)) { throw "DirectX x86 library folder not found: $dxLib" }
+          Write-Host "Using DirectX headers: $dxInclude"
+          Write-Host "Using DirectX x86 libraries: $dxLib"
+          $env:CL = "/I`"$dxInclude`" $env:CL"
+          $env:LINK = "/LIBPATH:`"$dxLib`" $env:LINK"
           msbuild "$env:PROJECT_PATH" /m /t:Build /p:Configuration=Release /p:Platform=Win32 /p:PreferredToolArchitecture=x86 /v:minimal
 
       - name: Collect plugin output
