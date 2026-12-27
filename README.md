@@ -1,1 +1,1 @@
-# asiacs
+ASI build repository. TimecycEditor Win32 build is handled by GitHub Actions.
