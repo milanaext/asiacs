@@ -1,0 +1,50 @@
+name: Build exo_weather_source ASI
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "exo_weather_source.zip"
+      - ".github/workflows/build-exo-weather.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Install Dear ImGui
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v1.90.9 https://github.com/ocornut/imgui.git imgui
+      - name: Extract and patch
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath exo_weather_source.zip -DestinationPath extracted -Force
+          $project = "extracted/timecyc_asi_project"
+          if (!(Test-Path "$project/TimecycEditor.sln")) { throw "Expected solution not found in archive" }
+          New-Item -ItemType Directory -Force "$project/deps" | Out-Null
+          Copy-Item -Recurse -Force "imgui" "$project/deps/imgui"
+          $cpp = "$project/src/main.cpp"
+          $source = Get-Content $cpp -Raw
+          $source = $source.Replace('#include "backends/imgui_impl_dx9.h"', '#include "backends/imgui_impl_dx9.h"' + [Environment]::NewLine + 'extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);')
+          $source = $source.Replace('int far=g_tc.farClip[i]; if(ImGui::InputInt(u8"Расстояние до объектов",&far)) g_tc.farClip[i]=(int16_t)std::clamp(far,0,32767);', 'int farValue=g_tc.farClip[i]; if(ImGui::InputInt(u8"Расстояние до объектов",&farValue)) g_tc.farClip[i]=(int16_t)std::clamp(farValue,0,32767);')
+          $source = $source.Replace('wp==VK_T', "wp=='T'")
+          $source = $source.Replace('%.1f\t%.1f\t%.1f\t%u %u %u\t%.1f\t%.1f\t%.1f\t%u %u %u', '%.1f\t%.1f\t%.1f\t%u %u %u\t%u\t%u\t%.1f\t%u %u %u')
+          Set-Content -Path $cpp -Value $source -Encoding utf8
+      - name: Build Win32 Release
+        run: msbuild "extracted/timecyc_asi_project/TimecycEditor.sln" /m /p:Configuration=Release /p:Platform=Win32 /v:minimal
+      - name: Verify ASI
+        shell: pwsh
+        run: |
+          $asi = "extracted/timecyc_asi_project/bin/Release/TimecycEditor.asi"
+          if (!(Test-Path $asi)) { throw "TimecycEditor.asi was not produced" }
+          Get-Item $asi | Format-List Name,Length,FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ExoWeather-ASI-Win32
+          path: extracted/timecyc_asi_project/bin/Release/TimecycEditor.asi
+          if-no-files-found: error
