@@ -134,26 +134,10 @@ jobs:
 
           # Player safety now uses the same native game patch as the original C++ port.
           $source = $source.Replace('    void ApplyOverrides()', '    void SetPlayerSafe(bool enabled);' + [Environment]::NewLine + '    void ApplyOverrides()')
-          $controlOld = @'
-                  if (g_lockControls) {
-                      if (!g_controlsHeld) {
-                          g_savedControlsBit = *g_game.disableControls & kControlsBit;
-                          g_controlsHeld = true;
-                      }
-                      *g_game.disableControls = *g_game.disableControls | kControlsBit;
-                  } else if (g_controlsHeld) {
-                      *g_game.disableControls = (*g_game.disableControls & ~kControlsBit) | g_savedControlsBit;
-                      g_controlsHeld = false;
-                  }
-          '@
-          $controlNew = @'
-                  if (g_lockControls != g_playerSafeApplied) {
-                      SetPlayerSafe(g_lockControls);
-                      g_playerSafeApplied = g_lockControls;
-                  }
-          '@
-          if ($source.Contains($controlOld)) { $source = $source.Replace($controlOld, $controlNew) }
-          elseif (-not $source.Contains('SetPlayerSafe(g_lockControls)')) { throw "Could not restore player safety handler" }
+          # Player safety now uses the same native game patch as the original C++ port.
+          $source = $source.Replace('    void ApplyOverrides()', '    void SetPlayerSafe(bool enabled);' + [Environment]::NewLine + '    void ApplyOverrides()')
+          $source = [regex]::Replace($source, '(?s)        if \(g_lockControls\) \{\s*if \(!g_controlsHeld\).*?g_controlsHeld = false;\s*\}', '        if (g_lockControls != g_playerSafeApplied) {' + [Environment]::NewLine + '            SetPlayerSafe(g_lockControls);' + [Environment]::NewLine + '            g_playerSafeApplied = g_lockControls;' + [Environment]::NewLine + '        }', 1)
+          if ($source -notmatch 'SetPlayerSafe\(g_lockControls\)') { throw "Could not restore player safety handler" }
 
           # Replace the menu adapter only; DrawMenu and its visual design remain in ui.h.
           $runMenu = @'
