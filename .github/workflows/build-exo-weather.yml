@@ -133,6 +133,7 @@ jobs:
           }
 
           # Player safety now uses the same native game patch as the original C++ port.
+          $source = $source.Replace('    void ApplyOverrides()', '    void SetPlayerSafe(bool enabled);' + [Environment]::NewLine + '    void ApplyOverrides()')
           $controlOld = @'
                   if (g_lockControls) {
                       if (!g_controlsHeld) {
