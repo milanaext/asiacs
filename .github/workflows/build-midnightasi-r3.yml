@@ -21,6 +21,15 @@ jobs:
           if (-not $project) { throw "No .vcxproj found in source archive." }
           "PROJECT_PATH=$($project.FullName)" >> $env:GITHUB_ENV
 
+
+      - name: Inspect source around compiler errors
+        shell: pwsh
+        run: |
+          $cpp = Get-ChildItem -Path "source" -Filter "MidnightASI.cpp" -Recurse | Select-Object -First 1
+          if (-not $cpp) { throw "MidnightASI.cpp not found." }
+          $n = 0
+          Get-Content $cpp.FullName | ForEach-Object { $n++; if ($n -le 240) { "{0,4}: {1}" -f $n, $_ } }
+
       - name: Restore DirectX SDK headers and x86 libraries
         shell: pwsh
         run: |
