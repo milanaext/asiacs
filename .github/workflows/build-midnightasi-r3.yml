@@ -18,6 +18,28 @@ jobs:
           if (-not $project) { throw "No .vcxproj found in source archive." }
           "PROJECT_PATH=$($project.FullName)" >> $env:GITHUB_ENV
 
+      - name: Restore DirectX SDK headers and x86 libraries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sdkRoot = Join-Path $env:RUNNER_TEMP "dxsdk"
+          $installer = Join-Path $env:RUNNER_TEMP "DXSDK_Jun10.exe"
+          New-Item -ItemType Directory -Force -Path $sdkRoot | Out-Null
+          Invoke-WebRequest -Uri "https://download.microsoft.com/download/a/e/7/ae743f1f-632b-4809-87a9-aa1bb3458e31/DXSDK_Jun10.exe" -OutFile $installer
+          $sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+          if (-not $sevenZip) {
+            $candidate = "C:\Program Files\7-Zip\7z.exe"
+            if (Test-Path $candidate) { $sevenZip = $candidate }
+          }
+          if (-not $sevenZip) { throw "7-Zip was not found on the hosted Windows runner." }
+          & $sevenZip x $installer "DXSDK/Include/*" "DXSDK/Lib/x86/*" "-o$sdkRoot" -y
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract DirectX SDK headers/libraries (7-Zip exit $LASTEXITCODE)." }
+          $include = Join-Path $sdkRoot "DXSDK\Include"
+          $lib = Join-Path $sdkRoot "DXSDK\Lib\x86"
+          if (-not (Test-Path (Join-Path $include "d3dx9.h"))) { throw "d3dx9.h was not found after DirectX SDK extraction." }
+          "INCLUDE=$include;$env:INCLUDE" >> $env:GITHUB_ENV
+          "LIB=$lib;$env:LIB" >> $env:GITHUB_ENV
+
       - name: Configure MSVC x86
         uses: ilammy/msvc-dev-cmd@v1
         with:
