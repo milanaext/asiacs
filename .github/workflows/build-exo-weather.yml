@@ -54,14 +54,14 @@ jobs:
               ImGui::TextUnformatted(text);
               ImGui::EndGroup();
           '@
-          $u = $u.Replace($oldCommands, '')
+          $u = [regex]::Replace($u, '(?s)\s*ImGui::BeginGroup\(\);\s*if \(m\.sw >= 0\).*?ImGui::EndGroup\(\);', '')
           $u = $u.Replace('const char* state = !m.editable ? "введите /sw в чат" : m.saved ? "настройки сохранены" : "без изменений";', 'const char* state = m.saved ? "настройки сохранены" : "изменения применяются";')
           $u = $u.Replace('    ImGui::BeginDisabled(!m.editable && page != 3);', '')
           $u = $u.Replace('    ImGui::EndDisabled();' + [Environment]::NewLine + '    ImGui::EndChild();' + [Environment]::NewLine + '    ImGui::End();', '    ImGui::EndChild();' + [Environment]::NewLine + '    ImGui::End();')
           $u = $u.Replace('m.sw >= 0 && m.sw < weatherCount ? weatherNames[m.sw] : none', 'm.weather >= 0 && m.weather < weatherCount ? weatherNames[m.weather] : none')
           $u = $u.Replace('ImGui::Selectable(weatherNames[k], k == m.sw)', 'ImGui::Selectable(weatherNames[k], k == m.weather)')
-          $u = $u.Replace('        if (ImGui::Button("Отпустить /sw и /st", ImVec2(-1, 28))) m.releaseHold = true;' + [Environment]::NewLine, '')
-          $u = $u.Replace('if (ImGui::Button("Сбросить настройки /sw /st", ImVec2(-1, 28))) m.resetProfile = true;', 'if (ImGui::Button("Сбросить профиль", ImVec2(-1, 28))) m.resetProfile = true;')
+          $u = [regex]::Replace($u, '(?m)^\s*if \(ImGui::Button\("Отпустить /sw и /st".*?\r?\n', '')
+          $u = $u.Replace('Сбросить настройки /sw /st', 'Сбросить профиль')
 
           $needle = '    d->AddLine(ImVec2(o.x + side, o.y), ImVec2(o.x + side, o.y + size.y), IM_COL32(70, 30, 36, 255));'
           $particles = @'
@@ -90,7 +90,7 @@ jobs:
           $u = $u.Replace($needle, $particles)
           Set-Content -Path $ui -Value $u -Encoding utf8
 
-          if ($u.Contains('введите /sw в чат') -or $u.Contains('Отпустить /sw и /st') -or $u.Contains('Сбросить настройки /sw /st')) {
+          if ($u.Contains('введите /sw в чат') -or $u.Contains('Отпустить /sw и /st') -or $u.Contains('Сбросить настройки /sw /st') -or $u.Contains('m.st >= 0')) {
             throw "Old /sw or /st UI text remains"
           }
       - name: Build Win32 Release
