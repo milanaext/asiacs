@@ -2,6 +2,9 @@ name: Build MidnightASI R3 (Win32)
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-midnightasi-r3.yml'
 
 jobs:
   build:
