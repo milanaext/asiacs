@@ -27,6 +27,9 @@ jobs:
         run: |
           $cpp = Get-ChildItem -Path "source" -Filter "MidnightASI.cpp" -Recurse | Select-Object -First 1
           if (-not $cpp) { throw "MidnightASI.cpp not found." }
+          $sourceText = Get-Content -LiteralPath $cpp.FullName -Raw
+          $sourceText = $sourceText.Replace("#define WIN32_LEAN_AND_MEAN", "#define WIN32_LEAN_AND_MEAN`r`n#define NOMINMAX")
+          Set-Content -LiteralPath $cpp.FullName -Value $sourceText -NoNewline
           $n = 0
           Get-Content $cpp.FullName | ForEach-Object { $n++; if ($n -le 240) { "{0,4}: {1}" -f $n, $_ } }
 
