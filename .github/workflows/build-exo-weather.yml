@@ -38,7 +38,8 @@ jobs:
           # Let the menu edit the currently selected/in-game weather without chat commands.
           $source = $source.Replace('return w >= 0 && w <= 255 && (g_sw >= 0 || w < kWeatherCount);', 'return w >= 0 && w <= 255;')
           $source = [regex]::Replace($source, '(?s)\s*if \(g_st >= 0\) \{\s*\*g_game\.hours = \(uint8_t\)g_st;.*?\s*\}', '')
-          $source = $source.Replace('        ApplyOverrides();' + [Environment]::NewLine + '        g_originalTimeCycle();', '        g_originalTimeCycle();' + [Environment]::NewLine + '        ApplyOverrides();')
+          $source = [regex]::Replace($source, '(?s)(void __cdecl HookTimeCycle\(\)\s*\{)\s*ApplyOverrides\(\);\s*g_originalTimeCycle\(\);\s*(\})', '$1' + [Environment]::NewLine + '        g_originalTimeCycle();' + [Environment]::NewLine + '        ApplyOverrides();' + [Environment]::NewLine + '    $2')
+          if ($source -notmatch '(?s)void __cdecl HookTimeCycle\(\)\s*\{\s*g_originalTimeCycle\(\);\s*ApplyOverrides\(\);') { throw "Timecycle apply order patch failed" }
           $source = $source.Replace('                    g_messageHook=SetWindowsHookExW(WH_GETMESSAGE,MessageHook,nullptr,GetWindowThreadProcessId(g_window,nullptr));', '')
           $source = $source.Replace('if (!(lp & (1 << 30))) { g_open=!g_open; g_typed.clear(); } // без автоповтора', 'if (!(lp & (1 << 30))) { g_open=!g_open; } // без автоповтора')
           Set-Content -Path $cpp -Value $source -Encoding utf8
