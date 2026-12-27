@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "TimecycEditor_ASI_Source.zip"
+      - "README.md"
       - ".github/workflows/build-timecyc-v2.yml"
 
 permissions:
