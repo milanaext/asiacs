@@ -28,7 +28,7 @@ jobs:
             throw "Dear ImGui DX9 backend was not found"
           }
 
-      - name: Extract project
+      - name: Extract project and apply compile fixes
         shell: pwsh
         run: |
           Expand-Archive -LiteralPath TimecycEditor_ASI_Source.zip -DestinationPath extracted -Force
@@ -38,6 +38,14 @@ jobs:
           }
           New-Item -ItemType Directory -Force "$project/deps" | Out-Null
           Copy-Item -Recurse -Force "imgui" "$project/deps/imgui"
+
+          $cpp = "$project/src/main.cpp"
+          $source = Get-Content $cpp -Raw
+          $source = $source.Replace('#include "backends/imgui_impl_dx9.h"', '#include "backends/imgui_impl_dx9.h"' + [Environment]::NewLine + 'extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);')
+          $source = $source.Replace('int far=g_tc.farClip[i]; if(ImGui::InputInt(u8"Расстояние до объектов",&far)) g_tc.farClip[i]=(int16_t)std::clamp(far,0,32767);', 'int farValue=g_tc.farClip[i]; if(ImGui::InputInt(u8"Расстояние до объектов",&farValue)) g_tc.farClip[i]=(int16_t)std::clamp(farValue,0,32767);')
+          $source = $source.Replace('wp==VK_T', "wp=='T'")
+          $source = $source.Replace('%.1f\t%.1f\t%.1f\t%u %u %u\t%.1f\t%.1f\t%.1f\t%u %u %u', '%.1f\t%.1f\t%.1f\t%u %u %u\t%u\t%u\t%.1f\t%u %u %u')
+          Set-Content -Path $cpp -Value $source -Encoding utf8
 
       - name: Build Release Win32
         shell: pwsh
