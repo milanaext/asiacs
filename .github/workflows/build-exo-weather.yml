@@ -28,13 +28,71 @@ jobs:
           if (!(Test-Path "$project/TimecycEditor.sln")) { throw "Expected solution not found in archive" }
           New-Item -ItemType Directory -Force "$project/deps" | Out-Null
           Copy-Item -Recurse -Force "imgui" "$project/deps/imgui"
+
           $cpp = "$project/src/main.cpp"
           $source = Get-Content $cpp -Raw
           $source = $source.Replace('#include "backends/imgui_impl_dx9.h"', '#include "backends/imgui_impl_dx9.h"' + [Environment]::NewLine + 'extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);')
           $source = $source.Replace('int far=g_tc.farClip[i]; if(ImGui::InputInt(u8"Расстояние до объектов",&far)) g_tc.farClip[i]=(int16_t)std::clamp(far,0,32767);', 'int farValue=g_tc.farClip[i]; if(ImGui::InputInt(u8"Расстояние до объектов",&farValue)) g_tc.farClip[i]=(int16_t)std::clamp(farValue,0,32767);')
           $source = $source.Replace('wp==VK_T', "wp=='T'")
-          $source = $source.Replace('%.1f\t%.1f\t%.1f\t%u %u %u\t%.1f\t%.1f\t%.1f\t%u %u %u', '%.1f\t%.1f\t%.1f\t%u %u %u\t%u\t%u\t%.1f\t%u %u %u')
+
+          # Let the menu edit the currently selected/in-game weather without chat commands.
+          $source = $source.Replace('return w >= 0 && w <= 255 && (g_sw >= 0 || w < kWeatherCount);', 'return w >= 0 && w <= 255;')
+          $source = [regex]::Replace($source, '(?s)\s*if \(g_st >= 0\) \{\s*\*g_game\.hours = \(uint8_t\)g_st;.*?\s*\}', '')
+          $source = $source.Replace('        ApplyOverrides();' + [Environment]::NewLine + '        g_originalTimeCycle();', '        g_originalTimeCycle();' + [Environment]::NewLine + '        ApplyOverrides();')
+          $source = $source.Replace('                    g_messageHook=SetWindowsHookExW(WH_GETMESSAGE,MessageHook,nullptr,GetWindowThreadProcessId(g_window,nullptr));', '')
+          $source = $source.Replace('if (!(lp & (1 << 30))) { g_open=!g_open; g_typed.clear(); } // без автоповтора', 'if (!(lp & (1 << 30))) { g_open=!g_open; } // без автоповтора')
           Set-Content -Path $cpp -Value $source -Encoding utf8
+
+          $ui = "$project/src/ui.h"
+          $u = Get-Content $ui -Raw
+          $oldCommands = @'
+              ImGui::BeginGroup();
+              if (m.sw >= 0) snprintf(text, sizeof text, "/sw %d", m.sw); else snprintf(text, sizeof text, "/sw не введён");
+              ImGui::TextUnformatted(text);
+              ImGui::SetCursorPosX(24);
+              if (m.st >= 0) snprintf(text, sizeof text, "/st %d", m.st); else snprintf(text, sizeof text, "/st не введён");
+              ImGui::TextUnformatted(text);
+              ImGui::EndGroup();
+          '@
+          $u = $u.Replace($oldCommands, '')
+          $u = $u.Replace('const char* state = !m.editable ? "введите /sw в чат" : m.saved ? "настройки сохранены" : "без изменений";', 'const char* state = m.saved ? "настройки сохранены" : "изменения применяются";')
+          $u = $u.Replace('    ImGui::BeginDisabled(!m.editable && page != 3);', '')
+          $u = $u.Replace('    ImGui::EndDisabled();' + [Environment]::NewLine + '    ImGui::EndChild();' + [Environment]::NewLine + '    ImGui::End();', '    ImGui::EndChild();' + [Environment]::NewLine + '    ImGui::End();')
+          $u = $u.Replace('m.sw >= 0 && m.sw < weatherCount ? weatherNames[m.sw] : none', 'm.weather >= 0 && m.weather < weatherCount ? weatherNames[m.weather] : none')
+          $u = $u.Replace('ImGui::Selectable(weatherNames[k], k == m.sw)', 'ImGui::Selectable(weatherNames[k], k == m.weather)')
+          $u = $u.Replace('        if (ImGui::Button("Отпустить /sw и /st", ImVec2(-1, 28))) m.releaseHold = true;' + [Environment]::NewLine, '')
+          $u = $u.Replace('if (ImGui::Button("Сбросить настройки /sw /st", ImVec2(-1, 28))) m.resetProfile = true;', 'if (ImGui::Button("Сбросить профиль", ImVec2(-1, 28))) m.resetProfile = true;')
+
+          $needle = '    d->AddLine(ImVec2(o.x + side, o.y), ImVec2(o.x + side, o.y + size.y), IM_COL32(70, 30, 36, 255));'
+          $particles = @'
+          d->AddLine(ImVec2(o.x + side, o.y), ImVec2(o.x + side, o.y + size.y), IM_COL32(70, 30, 36, 255));
+
+          // Slow wind-blown particles, clipped strictly to the sidebar.
+          {
+              const float t = (float)ImGui::GetTime();
+              d->PushClipRect(ImVec2(o.x + 7, o.y + 66), ImVec2(o.x + side - 7, o.y + size.y - 8), true);
+              const float travel = side - 22.0f;
+              const float vertical = (size.y > 150.0f ? size.y - 150.0f : 1.0f);
+              for (int i = 0; i < 24; ++i) {
+                  const float speed = 5.0f + (i % 5) * 1.35f;
+                  const float phase = fmodf(t * speed + i * 29.7f, travel + 10.0f);
+                  const float drift = sinf(t * 0.22f + i * 1.7f) * 5.0f;
+                  const float px = o.x + 10.0f + phase;
+                  const float py = o.y + 82.0f + fmodf(i * 31.3f + t * (0.65f + (i % 3) * 0.12f), vertical) + drift;
+                  const int alpha = 18 + (i % 4) * 7;
+                  const float radius = 0.7f + (i % 3) * 0.35f;
+                  d->AddLine(ImVec2(px - 4.0f, py), ImVec2(px + 2.0f, py - 0.5f), IM_COL32(210, 190, 185, alpha));
+                  d->AddCircleFilled(ImVec2(px, py), radius, IM_COL32(238, 220, 210, alpha + 8));
+              }
+              d->PopClipRect();
+          }
+          '@
+          $u = $u.Replace($needle, $particles)
+          Set-Content -Path $ui -Value $u -Encoding utf8
+
+          if ($u.Contains('введите /sw в чат') -or $u.Contains('Отпустить /sw и /st') -or $u.Contains('Сбросить настройки /sw /st')) {
+            throw "Old /sw or /st UI text remains"
+          }
       - name: Build Win32 Release
         run: msbuild "extracted/timecyc_asi_project/TimecycEditor.sln" /m /p:Configuration=Release /p:Platform=Win32 /v:minimal
       - name: Verify ASI
