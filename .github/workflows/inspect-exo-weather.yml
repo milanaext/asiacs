@@ -1,4 +1,4 @@
-name: Inspect ExoWeather source
+name: Inspect and compare Timecycle sources
 
 on:
   push:
@@ -13,11 +13,15 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - name: Dump source for review
+      - name: Extract both projects and print source
         shell: pwsh
         run: |
-          Expand-Archive -LiteralPath exo_weather_source.zip -DestinationPath extracted -Force
-          Get-ChildItem extracted/timecyc_asi_project/src -File | ForEach-Object {
-            Write-Output ("===== FILE: " + $_.Name + " =====")
-            Get-Content $_.FullName
+          Expand-Archive -LiteralPath exo_weather_source.zip -DestinationPath current -Force
+          Expand-Archive -LiteralPath TimecycEditor_ASI_Source.zip -DestinationPath previous -Force
+          foreach ($root in @("current", "previous")) {
+            Write-Output ("========== PROJECT: " + $root + " ==========")
+            Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -in @(".cpp", ".h", ".hpp") } | ForEach-Object {
+              Write-Output ("===== FILE: " + $_.FullName + " =====")
+              Get-Content $_.FullName
+            }
           }
