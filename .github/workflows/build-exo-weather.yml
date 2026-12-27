@@ -222,17 +222,7 @@ jobs:
           $u = $u.Replace('    int weather = 0, hour = 12;    // то, что сейчас в игре', '    int weather = 0, nextWeather = 0, hour = 12, minute = 0;')
           $u = $u.Replace('    bool editable = true, saved = false, safeMode = false;', '    bool editable = true, saved = false, safeMode = false, lockClock = false, timeChanged = false;')
           $u = $u.Replace('    int pickWeather = -1;', '    int pickWeather = -1, pickNextWeather = -1;')
-          $oldWeather = @'
-                  ui::Label("Погода", 190);
-                  if (ImGui::BeginCombo("##weather", m.weather >= 0 && m.weather < weatherCount ? weatherNames[m.weather] : none)) {
-                      for (int k = 0; k < weatherCount; ++k)
-                          if (ImGui::Selectable(weatherNames[k], k == m.weather)) m.pickWeather = k;
-                      ImGui::EndCombo();
-                  }
-                  ImGui::Spacing();
-                  ui::Toggle("Безопасный режим игрока", &m.safeMode);
-          '@
-          $newWeather = @'
+          $uiSettings = @'
                   ui::Label("Погода", 190);
                   if (ImGui::BeginCombo("##weather", m.weather >= 0 && m.weather < weatherCount ? weatherNames[m.weather] : none)) {
                       for (int k = 0; k < weatherCount; ++k)
@@ -256,8 +246,8 @@ jobs:
                   ImGui::Spacing();
                   ui::Toggle("Безопасный режим игрока", &m.safeMode);
           '@
-          if ($u.Contains($oldWeather)) { $u = $u.Replace($oldWeather, $newWeather) }
-          elseif (-not $u.Contains('##nextweather')) { throw "Could not add weather/time controls to settings page" }
+          $u = [regex]::Replace($u, '(?s)        ui::Label\("Погода", 190\);.*?ui::Toggle\("Безопасный режим игрока", &m\.safeMode\);', $uiSettings, 1)
+          if (-not $u.Contains('##nextweather')) { throw "Could not add weather/time controls to settings page" }
           Set-Content -Path $ui -Value $u -Encoding utf8
 
           if ($source -notmatch 'g_originalTimeCycle\(\);\s*ApplyOverrides\(\);') { throw "Timecycle override order check failed" }
